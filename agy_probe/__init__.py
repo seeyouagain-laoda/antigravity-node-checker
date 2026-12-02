@@ -1,4 +1,4 @@
 # -*- coding: utf-8 -*-
-"""基于 NAS 的 Antigravity (AGy) 节点隔离评测工具包。"""
+"""如何辨别哪些节点可以正常使用 Antigravity (AGy) — 核心隔离探测工具包。"""
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"

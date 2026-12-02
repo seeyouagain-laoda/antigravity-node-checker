@@ -14,7 +14,7 @@ from typing import List
 
 from .config import DEFAULT_ROUTING_MARK
 from .exporter import generate_verge_override_js, render_markdown_report
-from .prober import run_probe_batch
+from .prober import detect_local_mihomo, has_active_windows_tun, run_probe_batch
 from .sub_parser import extract_proxies, fetch_subscription
 
 
@@ -33,19 +33,21 @@ def _run_remote_nas(args: argparse.Namespace) -> int:
         with open(args.file, "rb") as f:
             sub_b64 = base64.b64encode(f.read()).decode("ascii")
 
+    remote_mark = args.mark if args.mark is not None else int(os.environ.get("AGY_ROUTING_MARK", DEFAULT_ROUTING_MARK))
+    remote_bin = args.mihomo_bin or "mihomo"
     inner_args: List[str] = [
         "PYTHONPATH=/tmp/agy_pkg",
         "python3",
         "-m",
         "agy_probe.cli",
         "--mihomo-bin",
-        shlex.quote(args.mihomo_bin),
+        shlex.quote(remote_bin),
         "--mihomo-dir",
         shlex.quote(args.mihomo_dir),
         "--workers",
         str(args.workers),
         "--mark",
-        str(args.mark),
+        str(remote_mark),
         "--sample",
         str(args.sample),
     ]
@@ -127,9 +129,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--nodes", nargs="*", help="仅测指定节点名称（默认全测）")
     parser.add_argument("--sample", type=int, default=0, help="超多节点时等距抽样数（0=全量）")
     parser.add_argument("--workers", type=int, default=4, help="并发临时 Mihomo 数量，默认 4")
-    parser.add_argument("--mihomo-bin", default=os.environ.get("AGY_MIHOMO_BIN", "mihomo"), help="Mihomo 二进制路径")
-    parser.add_argument("--mihomo-dir", default=os.environ.get("AGY_MIHOMO_DIR", ""), help="Geo 数据库所在目录")
-    parser.add_argument("--mark", type=int, default=int(os.environ.get("AGY_ROUTING_MARK", DEFAULT_ROUTING_MARK)), help="绕过 TUN 的 routing-mark 值，0 表示不设置")
+    parser.add_argument("--mihomo-bin", default=os.environ.get("AGY_MIHOMO_BIN", ""), help="Mihomo 二进制路径（本机模式留空时自动检测 Clash Verge 内核）")
+    parser.add_argument("--mihomo-dir", default=os.environ.get("AGY_MIHOMO_DIR", ""), help="Geo 数据库所在目录（本机模式留空时自动检测）")
+    parser.add_argument("--mark", type=int, default=None, help="绕过 TUN 的 routing-mark 值（Linux 默认 524288，Windows 本机默认 0）")
+    parser.add_argument("--skip-tun-check", action="store_true", help="跳过 Windows 活跃 TUN 虚拟网卡提示")
     parser.add_argument("--fallback-proxy", default="", help="订阅拉取直连失败时的备选代理地址")
     parser.add_argument("--quiet", action="store_true", help="关闭逐节点实时进度打印")
 
@@ -161,6 +164,26 @@ def main(argv=None) -> int:
     if args.nas_host:
         return _run_remote_nas(args)
 
+    # 本地运行时自动发现 Clash Verge / Mihomo 路径及平台默认 routing-mark
+    auto_bin, auto_dir = detect_local_mihomo()
+    mihomo_bin = args.mihomo_bin or auto_bin
+    mihomo_dir = args.mihomo_dir or auto_dir
+    if args.mark is not None:
+        routing_mark = args.mark
+    elif os.name == "nt":
+        routing_mark = 0
+    else:
+        routing_mark = int(os.environ.get("AGY_ROUTING_MARK", DEFAULT_ROUTING_MARK))
+
+    # Windows 下开着 TUN 严格路由时会拦截独立端口出站，提前给出安全提示
+    if os.name == "nt" and not args.skip_tun_check and has_active_windows_tun():
+        sys.stderr.write(
+            "[提示] 检测到当前 Windows 正在开启 TUN 虚拟网卡模式，严格路由会拦截独立沙盒出站或引起套娃！\n"
+            "       建议操作：在 Clash Verge 保持「系统代理」开启、先临时关闭「虚拟网卡模式 (TUN)」开关，测试期间暂不操作 AGy。\n"
+        )
+        if sys.stdin.isatty():
+            input("       关闭 TUN 后请按回车继续检测（按 Ctrl+C 取消）...")
+
     if args.file:
         with open(args.file, "r", encoding="utf-8", errors="replace") as f:
             sub_text = f.read()
@@ -174,10 +197,10 @@ def main(argv=None) -> int:
 
     results = run_probe_batch(
         items=items,
-        mihomo_bin=args.mihomo_bin,
-        mihomo_dir=args.mihomo_dir,
+        mihomo_bin=mihomo_bin,
+        mihomo_dir=mihomo_dir,
         workers=args.workers,
-        routing_mark=args.mark,
+        routing_mark=routing_mark,
         quiet=args.quiet,
     )
     _emit_outputs(results, args)

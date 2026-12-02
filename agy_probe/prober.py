@@ -24,6 +24,7 @@ from .config import (
 from .geo import query_multi_geo, query_remote_ip64, query_youtube_country
 
 PRINT_LOCK = threading.Lock()
+_DIRECT_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -34,7 +35,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def _api_req(api_port: int, path: str, secret: str, method: str = "GET", data: Any = None) -> Tuple[int, str]:
-    """向临时 Mihomo 控制 API 发送请求。"""
+    """强制绕过系统代理直接向临时 Mihomo 控制 API 发送请求。"""
     url = f"http://127.0.0.1:{api_port}{path}"
     headers = {"Authorization": f"Bearer {secret}"}
     body = None
@@ -42,8 +43,62 @@ def _api_req(api_port: int, path: str, secret: str, method: str = "GET", data: A
         body = json.dumps(data).encode("utf-8")
         headers["Content-Type"] = "application/json"
     req = urllib.request.Request(url, data=body, headers=headers, method=method)
-    with urllib.request.urlopen(req, timeout=5) as resp:
+    with _DIRECT_OPENER.open(req, timeout=5) as resp:
         return resp.status, resp.read().decode("utf-8", "replace")
+
+
+def detect_local_mihomo() -> Tuple[str, str]:
+    """自动发现本机可用的 Mihomo 二进制及 Geo 数据库目录（优先兼容 Clash Verge）。"""
+    if os.name == "nt":
+        bin_candidates = [
+            r"C:\Program Files\Clash Verge\verge-mihomo.exe",
+            r"C:\Program Files\Clash Verge\verge-mihomo-alpha.exe",
+            os.path.expandvars(r"%LOCALAPPDATA%\Programs\Clash Verge\verge-mihomo.exe"),
+        ]
+        geo_candidates = [
+            os.path.expandvars(r"%APPDATA%\io.github.clash-verge-rev.clash-verge-rev"),
+        ]
+    else:
+        bin_candidates = [
+            "/etc/openclash/core/clash_meta",
+            "/usr/local/bin/mihomo",
+            "/usr/bin/mihomo",
+        ]
+        geo_candidates = [
+            "/etc/openclash",
+            "/etc/mihomo",
+            os.path.expanduser("~/.config/mihomo"),
+        ]
+
+    found_bin = next((p for p in bin_candidates if p and os.path.isfile(p)), "")
+    if not found_bin:
+        found_bin = shutil.which("mihomo") or shutil.which("verge-mihomo") or "mihomo"
+    found_dir = next((d for d in geo_candidates if d and os.path.isdir(d)), "")
+    return found_bin, found_dir
+
+
+def has_active_windows_tun() -> bool:
+    """检查 Windows 本机当前是否存在活跃的 Clash/Mihomo/Wintun 虚拟网卡。"""
+    if os.name != "nt":
+        return False
+    try:
+        proc = subprocess.run(
+            ["netsh", "interface", "show", "interface"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=5,
+        )
+        for line in proc.stdout.splitlines():
+            low = line.lower()
+            if ("connected" in low or "已连接" in line) and any(
+                k in low for k in ("mihomo", "wintun", "meta tunnel", "clash")
+            ):
+                return True
+    except Exception:
+        pass
+    return False
 
 
 def evaluate_tier(res: Dict[str, Any]) -> Dict[str, Any]:
@@ -126,7 +181,8 @@ def evaluate_tier(res: Dict[str, Any]) -> Dict[str, Any]:
 
     if score >= 85 and not warnings and ":" not in ip64 and len(regions) == 1:
         tier = "TIER1"
-        reasons.append("纯 IPv4 + 三码一致 + 低延迟全通")
+        latency_tag = "低延迟全通" if agy_ms <= 800 else "全通（延迟偏高）"
+        reasons.append(f"纯 IPv4 + 三码一致 + {latency_tag}")
     elif score >= 65 and agy_code != 0 and gem_status == "ALLOW":
         tier = "TIER2"
     else:

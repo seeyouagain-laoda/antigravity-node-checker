@@ -9,7 +9,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from agy_probe.exporter import generate_verge_override_js, mask_ip, render_markdown_report
-from agy_probe.prober import evaluate_tier
+from agy_probe.prober import detect_local_mihomo, evaluate_tier
 from agy_probe.sub_parser import extract_proxies
 
 
@@ -59,6 +59,28 @@ class TestAgyProbeCore(unittest.TestCase):
         )
         self.assertEqual(t1["tier"], "TIER1")
         self.assertGreaterEqual(t1["score"], 85)
+        self.assertTrue(any("低延迟全通" in r for r in t1["reasons"]))
+
+        t1_slow = evaluate_tier(
+            {
+                "alive": True,
+                "cc": "US",
+                "ipinfo_cc": "US",
+                "yt_gl": "US",
+                "gem_status": "ALLOW",
+                "agy_code": 404,
+                "agy_ms": 2100,
+                "ip64": "162.251.1.2",
+                "as": "AS53767 iCastCenter",
+                "hosting": False,
+                "mbps": 2.0,
+            }
+        )
+        self.assertEqual(t1_slow["tier"], "TIER1")
+        self.assertTrue(any("延迟偏高" in r for r in t1_slow["reasons"]))
+
+        b_bin, _ = detect_local_mihomo()
+        self.assertTrue(bool(b_bin))
 
         warn_cross = evaluate_tier(
             {
