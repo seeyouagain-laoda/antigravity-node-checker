@@ -45,9 +45,11 @@
 > ⚠️ **实机实测必看（关于 Windows TUN 模式）**：  
 > 如果 Clash Verge 开着 **`虚拟网卡模式 (TUN)` + `严格路由`**，Windows 内核会拦截任何试图绕开虚拟网卡的直连出站请求，导致独立沙盒全部报错 `502`。  
 > **正确姿势（只需 1 分钟）**：
-> 1. 在 Clash Verge「设置」里 **保持「系统代理」开启**，先把 **「虚拟网卡模式 (TUN)」** 临时关掉（测试那 1 分钟先暂停操作 AGy，浏览器照常不断网）；
+> 1. 在 Clash Verge「设置」里 **保持「系统代理」开启**，先把 **「虚拟网卡模式 (TUN)」** 临时关掉（测试那 1 分钟先暂停操作 AGy，浏览器照常不断网；注意保持 **「IPv6」关闭**）；
 > 2. 运行下面一行命令完成测速；
 > 3. 测完把「虚拟网卡模式 (TUN)」开关拨回开启即可。
+
+![Windows 本机测试时 Clash Verge 设置参考（暂关 TUN + 开系统代理 + 关 IPv6）](./docs/assets/01_clash_verge_test_settings.png)
 
 ### 2. 一键开跑（PowerShell）
 
@@ -96,9 +98,17 @@ python probe_agy.py \
 
 即使选对了 `TIER1` 节点，客户端设置漏掉下面任何一步依然可能报错：
 
-1. **一键精简为「唯一主策略组」并白名单置顶**：把 `--export-verge` 生成的 `verge-override.js`（或模板 [`templates/clash-verge-single-group.js`](./templates/clash-verge-single-group.js)）放进订阅的「扩展脚本」中，自动删除每天变名的 `剩余流量：xx GB` 占位符并合并为单一 `select` 策略组。
+1. **一键精简为「唯一主策略组」并白名单置顶**：  
+   在 Clash Verge「订阅」页面右键目标订阅，可在 **「扩展脚本」** 中放入 `--export-verge` 生成的 `verge-override.js`（或模板 [`templates/clash-verge-single-group.js`](./templates/clash-verge-single-group.js)），自动剔除 `剩余流量：xx GB` 等占位符并合并为单一 `select` 策略组；若不想写脚本，也可在红框所示的 **「编辑节点」 / 「编辑代理组」** 中手动精简。
+
+   ![Clash Verge 订阅右键编辑入口](./docs/assets/02_clash_verge_edit_menu.png)
+
+   生效后，**「代理」** 页面只会剩下唯一的精选节点组（如优先选择纯 IPv4 的原生大厂节点）：
+
+   ![精简后的 Clash Verge 唯一主策略组效果](./docs/assets/03_clash_verge_single_group_result.png)
+
 2. **强制 Google / AGy 域名置顶走代理**：将 [`templates/clash-verge-google-enforce.js`](./templates/clash-verge-google-enforce.js) 填入全局扩展脚本，清除 `DIRECT` 冲突。
-3. **打开 TUN + 关闭 IPv6**：在 Clash 设置中确保 **`IPv6` 关闭**（仅出纯 IPv4），并开启 **`虚拟网卡模式 (TUN)` + `严格路由`** 接管所有底层 `language_server` 流量。
+3. **测试完记得打开 TUN + 保持关闭 IPv6**：回到「设置」页把 **`虚拟网卡模式 (TUN)`** 重新打开（配合 **`严格路由`** 接管所有底层 `language_server` 流量），并确保持续关闭 **`IPv6`** 与开启 **`统一延迟`**。
 
 ---
 
