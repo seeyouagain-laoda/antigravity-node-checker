@@ -45,9 +45,8 @@
 > ⚠️ **实机实测必看（关于 Windows TUN 模式）**：  
 > 如果 Clash Verge 开着 **`虚拟网卡模式 (TUN)` + `严格路由`**，Windows 内核会拦截任何试图绕开虚拟网卡的直连出站请求，导致独立沙盒全部报错 `502`。  
 > **正确姿势（只需 1 分钟）**：
-> 1. 在 Clash Verge「设置」里 **保持「系统代理」开启**，先把 **「虚拟网卡模式 (TUN)」** 临时关掉（测试那 1 分钟先暂停操作 AGy，浏览器照常不断网；注意保持 **「IPv6」关闭**）；
-> 2. 运行下面一行命令完成测速；
-> 3. 测完把「虚拟网卡模式 (TUN)」开关拨回开启即可。
+> - 如果你平时本来就**只开「系统代理」、未开启 TUN**：**直接运行命令即可**，不用动任何设置；
+> - 如果你平时开着 **「虚拟网卡模式 (TUN)」**：在 Clash Verge「设置」里 **保持「系统代理」开启**，先暂关 **「虚拟网卡模式 (TUN)」**（测这 1 分钟暂停操作 AGy，浏览器不断网；并保持 **「IPv6」关闭**），测完按需决定是否开回 TUN。
 
 ![Windows 本机测试时 Clash Verge 设置参考（暂关 TUN + 开系统代理 + 关 IPv6）](./docs/assets/01_clash_verge_test_settings.png)
 
@@ -94,12 +93,19 @@ python probe_agy.py \
 
 ---
 
-## 五、测出好节点后，Clash Verge 必须这样配（防 400 三件套）
+## 五、测出好节点后，Clash Verge 必须这样配（防 400 + 实用技巧）
 
-即使选对了 `TIER1` 节点，客户端设置漏掉下面任何一步依然可能报错：
+即使选对了 `TIER1` 节点，客户端搭配以下技巧与配置也能让你少踩 90% 的坑：
+
+### 💡 小技巧：同源「双订阅」分流法（强烈推荐）
+把同一个机场的订阅链接**再重新导入一次**，这样 Clash Verge 里就有两份完全独立的订阅配置：
+- **原有订阅**（原封不动）：留着日常刷网页、看视频或用 `0.01x` 倍率节点挂机下载；
+- **第二份订阅**（如重命名为 `XX机场-谷歌AGy专用`）：专门用来做精简改造（按下方方法删光高危节点、只留 1 个策略组与测出来的 `TIER1` 节点），写代码用 Antigravity 时切到这一份，日常干别的切回原有订阅，**互不冲突、切换零心智负担**。
+
+### 核心 3 步落地配置
 
 1. **一键精简为「唯一主策略组」并白名单置顶**：  
-   在 Clash Verge「订阅」页面右键目标订阅，可在 **「扩展脚本」** 中放入 `--export-verge` 生成的 `verge-override.js`（或模板 [`templates/clash-verge-single-group.js`](./templates/clash-verge-single-group.js)），自动剔除 `剩余流量：xx GB` 等占位符并合并为单一 `select` 策略组；若不想写脚本，也可在红框所示的 **「编辑节点」 / 「编辑代理组」** 中手动精简。
+   在 Clash Verge「订阅」页面右键你的 **AGy 专用订阅**，可在 **「扩展脚本」** 中放入 `--export-verge` 生成的 `verge-override.js`（或模板 [`templates/clash-verge-single-group.js`](./templates/clash-verge-single-group.js)），自动剔除 `剩余流量：xx GB` 等占位符并合并为单一 `select` 策略组；若不想写脚本，也可在红框所示的 **「编辑节点」 / 「编辑代理组」** 中手动精简。
 
    ![Clash Verge 订阅右键编辑入口](./docs/assets/02_clash_verge_edit_menu.png)
 
@@ -108,7 +114,12 @@ python probe_agy.py \
    ![精简后的 Clash Verge 唯一主策略组效果](./docs/assets/03_clash_verge_single_group_result.png)
 
 2. **强制 Google / AGy 域名置顶走代理**：将 [`templates/clash-verge-google-enforce.js`](./templates/clash-verge-google-enforce.js) 填入全局扩展脚本，清除 `DIRECT` 冲突。
-3. **测试完记得打开 TUN + 保持关闭 IPv6**：回到「设置」页把 **`虚拟网卡模式 (TUN)`** 重新打开（配合 **`严格路由`** 接管所有底层 `language_server` 流量），并确保持续关闭 **`IPv6`** 与开启 **`统一延迟`**。
+3. **关闭 IPv6，平时「系统代理」够用，不行再开 TUN 兜底**：
+   - 在「设置」页确保持续关闭 **`IPv6`**（防止双栈定位冲突），开启 **`统一延迟`**。
+   - **日常一般无需开启 TUN**：`Antigravity` 主程序及 `language_server` 本身会自动读取系统代理端口（如 `7897`），**实测仅开「系统代理」、关着 TUN 即可稳定正常使用**（且不用反复切开关就能直接跑本机测试）。
+   - **何时才需要开 TUN**：如果你正常配置好仍发现部分终端工具/子组件不走系统代理导致无法使用，再点击启用 **「虚拟网卡模式 (TUN)」** 兜底排查，其小齿轮内的标准推荐参数如下：
+
+   ![虚拟网卡模式 (TUN) 标准备用参数参考](./docs/assets/04_clash_verge_tun_details.png)
 
 ---
 
